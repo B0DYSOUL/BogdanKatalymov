@@ -1,0 +1,250 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import random
+import json
+import os
+from datetime import datetime
+
+class TaskGeneratorApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Random Task Generator")
+        self.root.geometry("700x550")
+        
+        # Файл для сохранения истории
+        self.history_file = "task_history.json"
+        
+        # Предопределённые задачи
+        self.default_tasks = [
+            {"name": "Прочитать статью", "type": "учёба"},
+            {"name": "Сделать зарядку", "type": "спорт"},
+            {"name": "Выучить 10 новых слов", "type": "учёба"},
+            {"name": "Написать отчёт", "type": "работа"},
+            {"name": "Пробежать 2 км", "type": "спорт"},
+            {"name": "Провести встречу", "type": "работа"},
+            {"name": "Посмотреть лекцию", "type": "учёба"},
+            {"name": "Сделать план на день", "type": "работа"},
+            {"name": "Отжаться 30 раз", "type": "спорт"},
+            {"name": "Прочитать книгу", "type": "учёба"}
+        ]
+        
+        # Инициализация данных
+        self.tasks = self.default_tasks.copy()
+        self.history = []
+        self.current_filter = "все"
+        
+        # Загрузка истории из файла
+        self.load_history()
+        
+        # Создание интерфейса
+        self.create_widgets()
+        
+        # Обновление отображения истории
+        self.refresh_history_display()
+        
+        # Обновление выпадающего списка типов для новой задачи
+        self.update_task_type_combobox()
+    
+    def create_widgets(self):
+        # Основной фрейм для генерации задачи
+        main_frame = ttk.LabelFrame(self.root, text="Генератор задач", padding=10)
+        main_frame.pack(fill=tk.X, padx=10, pady=5)
+        
+        self.generate_btn = ttk.Button(main_frame, text="🎲 Сгенерировать задачу", 
+                                       command=self.generate_random_task)
+        self.generate_btn.pack(pady=5)
+        
+        self.current_task_label = ttk.Label(main_frame, text="", font=("Arial", 12, "bold"))
+        self.current_task_label.pack(pady=5)
+        
+        # Фрейм для фильтрации
+        filter_frame = ttk.LabelFrame(self.root, text="Фильтрация", padding=10)
+        filter_frame.pack(fill=tk.X, padx=10, pady=5)
+        
+        ttk.Label(filter_frame, text="Тип задачи:").pack(side=tk.LEFT, padx=5)
+        
+        self.filter_var = tk.StringVar(value="все")
+        filter_combo = ttk.Combobox(filter_frame, textvariable=self.filter_var, 
+                                    values=["все", "учёба", "спорт", "работа"], 
+                                    state="readonly", width=20)
+        filter_combo.pack(side=tk.LEFT, padx=5)
+        filter_combo.bind("<<ComboboxSelected>>", self.apply_filter)
+        
+        # Фрейм для добавления новой задачи
+        add_frame = ttk.LabelFrame(self.root, text="Добавить новую задачу", padding=10)
+        add_frame.pack(fill=tk.X, padx=10, pady=5)
+        
+        ttk.Label(add_frame, text="Название задачи:").grid(row=0, column=0, padx=5, pady=5, sticky=tk.W)
+        self.new_task_name = ttk.Entry(add_frame, width=40)
+        self.new_task_name.grid(row=0, column=1, padx=5, pady=5)
+        
+        ttk.Label(add_frame, text="Тип задачи:").grid(row=1, column=0, padx=5, pady=5, sticky=tk.W)
+        self.new_task_type = ttk.Combobox(add_frame, values=["учёба", "спорт", "работа"], 
+                                          state="readonly", width=20)
+        self.new_task_type.grid(row=1, column=1, padx=5, pady=5, sticky=tk.W)
+        self.new_task_type.current(0)
+        
+        add_btn = ttk.Button(add_frame, text="➕ Добавить задачу", command=self.add_new_task)
+        add_btn.grid(row=2, column=0, columnspan=2, pady=10)
+        
+        # Фрейм для истории
+        history_frame = ttk.LabelFrame(self.root, text="История задач", padding=10)
+        history_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        
+        # Создание скроллируемого списка
+        scrollbar = ttk.Scrollbar(history_frame)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        self.history_listbox = tk.Listbox(history_frame, yscrollcommand=scrollbar.set, 
+                                          font=("Arial", 10), height=12)
+        self.history_listbox.pack(fill=tk.BOTH, expand=True)
+        scrollbar.config(command=self.history_listbox.yview)
+        
+        # Кнопки для управления историей
+        button_frame = ttk.Frame(history_frame)
+        button_frame.pack(fill=tk.X, pady=5)
+        
+        ttk.Button(button_frame, text="🗑 Очистить историю", 
+                   command=self.clear_history).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="💾 Сохранить историю", 
+                   command=self.save_history).pack(side=tk.LEFT, padx=5)
+    
+    def generate_random_task(self):
+        """Генерация случайной задачи с учётом фильтра"""
+        if not self.tasks:
+            messagebox.showwarning("Нет задач", "Список задач пуст! Добавьте новые задачи.")
+            return
+        
+        # Фильтрация задач по текущему типу
+        filtered_tasks = self.get_filtered_tasks()
+        
+        if not filtered_tasks:
+            messagebox.showwarning("Нет задач", f"Нет задач типа '{self.current_filter}'")
+            return
+        
+        # Выбор случайной задачи
+        selected_task = random.choice(filtered_tasks)
+        
+        # Добавление в историю с временной меткой
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        history_entry = {
+            "task": selected_task["name"],
+            "type": selected_task["type"],
+            "timestamp": timestamp
+        }
+        self.history.append(history_entry)
+        
+        # Отображение текущей задачи
+        self.current_task_label.config(
+            text=f"✨ Ваша задача: {selected_task['name']} ({selected_task['type']}) ✨"
+        )
+        
+        # Сохранение истории в файл
+        self.save_history()
+        
+        # Обновление отображения истории
+        self.refresh_history_display()
+    
+    def get_filtered_tasks(self):
+        """Возвращает задачи с учётом текущего фильтра"""
+        if self.current_filter == "все":
+            return self.tasks
+        else:
+            return [task for task in self.tasks if task["type"] == self.current_filter]
+    
+    def apply_filter(self, event=None):
+        """Применение фильтрации"""
+        self.current_filter = self.filter_var.get()
+        self.refresh_history_display()
+    
+    def refresh_history_display(self):
+        """Обновление отображения истории с учётом фильтра"""
+        self.history_listbox.delete(0, tk.END)
+        
+        # Фильтрация истории по типу
+        filtered_history = []
+        if self.current_filter == "все":
+            filtered_history = self.history
+        else:
+            filtered_history = [item for item in self.history if item["type"] == self.current_filter]
+        
+        # Отображение истории
+        if not filtered_history:
+            self.history_listbox.insert(tk.END, "Нет записей в истории")
+        else:
+            for idx, entry in enumerate(filtered_history, 1):
+                display_text = f"{idx}. [{entry['timestamp']}] {entry['task']} ({entry['type']})"
+                self.history_listbox.insert(tk.END, display_text)
+    
+    def add_new_task(self):
+        """Добавление новой задачи с проверкой ввода"""
+        task_name = self.new_task_name.get().strip()
+        task_type = self.new_task_type.get()
+        
+        # Проверка корректности ввода (не пустая строка)
+        if not task_name:
+            messagebox.showerror("Ошибка", "Название задачи не может быть пустым!")
+            return
+        
+        # Проверка на дубликат
+        for task in self.tasks:
+            if task["name"].lower() == task_name.lower():
+                messagebox.showwarning("Предупреждение", "Такая задача уже существует!")
+                return
+        
+        # Добавление новой задачи
+        new_task = {"name": task_name, "type": task_type}
+        self.tasks.append(new_task)
+        
+        # Очистка полей ввода
+        self.new_task_name.delete(0, tk.END)
+        
+        messagebox.showinfo("Успех", f"Задача '{task_name}' добавлена!")
+    
+    def clear_history(self):
+        """Очистка истории"""
+        if messagebox.askyesno("Подтверждение", "Вы уверены, что хотите очистить всю историю?"):
+            self.history = []
+            self.save_history()
+            self.refresh_history_display()
+            self.current_task_label.config(text="")
+            messagebox.showinfo("Успех", "История очищена!")
+    
+    def save_history(self):
+        """Сохранение истории в JSON файл"""
+        try:
+            data = {
+                "history": self.history,
+                "tasks": self.tasks
+            }
+            with open(self.history_file, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось сохранить историю: {str(e)}")
+    
+    def load_history(self):
+        """Загрузка истории из JSON файла"""
+        if os.path.exists(self.history_file):
+            try:
+                with open(self.history_file, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    self.history = data.get("history", [])
+                    # Загрузка пользовательских задач
+                    saved_tasks = data.get("tasks", [])
+                    if saved_tasks:
+                        self.tasks = saved_tasks
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Не удалось загрузить историю: {str(e)}")
+    
+    def update_task_type_combobox(self):
+        """Обновление выпадающего списка типов для новой задачи"""
+        # Этот метод можно расширить для динамического обновления типов
+        pass
+
+def main():
+    root = tk.Tk()
+    app = TaskGeneratorApp(root)
+    root.mainloop()
+
+if __name__ == "__main__":
+    main()
